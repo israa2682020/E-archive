@@ -208,7 +208,7 @@ function getInitData(token) {
     deptHasPw: Object.keys(deptPw_()),
     adminSet: !!PropertiesService.getScriptProperties().getProperty('ADMIN_PW'),
     authSet: authOn_(),
-    appUser: (sessionInfo_(token) || {}).user || (!authOn_() ? '' : ''),
+    appUser: ((sessionInfo_(token) || !authOn_()) ? PropertiesService.getScriptProperties().getProperty('APP_USER') : '') || '',
     storage: storageInfo_()
   };
 }
@@ -650,7 +650,7 @@ function searchRecords(f) {
   // البرنامج لقسم واحد: البحث يطلّع بس كتب القسم المكتوب بالإعدادات (والكتب اللي بدون قسم)
   const deptKey = v => arNorm_(v).replace(/^قسم\s+/, '');
   if (authOn_()) sessDept_(f.token);
-  const myDept = f.department ? '' : deptKey(sessDeptSoft_(f.token) || deptName_());
+  const myDept = f.department ? '' : deptKey(deptName_());
   const rows = sh.getRange(2, 1, last - 1, HEADERS.length).getDisplayValues();
   const res = [];
   for (let i = rows.length - 1; i >= 0 && res.length < 500; i--) {
@@ -1268,9 +1268,7 @@ function sessionInfo_(tok) {
   if (!t || !t.u) return null;
   const exp = sessionExpiry_(t.t);
   if (Date.now() >= exp) { logout(tok); return null; }
-  const u = findUser_(getUsers_(), t.u);
-  if (!u) return null;
-  return { dept: u.d || deptName_(), user: u.u, admin: !!u.a, exp: exp };
+  return { dept: deptName_(), user: t.u, exp: exp };
 }
 function sessDeptSoft_(tok) { const s = sessionInfo_(tok); return s ? s.dept : ''; }
 function sessDept_(tok) { const s = sessionInfo_(tok); if (s) return s.dept || deptName_(); const d = ''; if (!d) throw new Error('انتهى الدخول — ارجعي للرئيسية وادخلي للقسم مرة ثانية'); return d; }
@@ -1319,96 +1317,44 @@ function changeAdminPassword(tok, pw) {
  * أول مرة: تنكتب البيانات الثلاثة وتنحفظ. بعدها أي حاسبة تفتح البرنامج تطلع لها شاشة الدخول
  * (اسم القسم مكتوب فوق، وتنكتب اسم المستخدم وكلمة المرور).
  */
-/* ---- المستخدمين: كل مستخدم إله قسم واسم مستخدم وكلمة مرور. أول حساب ينحفظ هو «المدير» ---- */
-function getUsers_() {
-  const props = PropertiesService.getScriptProperties();
-  let list = [];
-  try { list = JSON.parse(props.getProperty('USERS') || '[]'); } catch (e) {}
-  if (!list.length && props.getProperty('APP_PW'))            // الحساب القديم يصير المدير
-    list = [{ d: deptName_(), u: props.getProperty('APP_USER') || '', h: props.getProperty('APP_PW'), a: 1 }];
-  return list;
-}
-function saveUsers_(list) {
-  const props = PropertiesService.getScriptProperties();
-  props.setProperty('USERS', JSON.stringify(list));
-  const adm = list.filter(x => x.a)[0];
-  if (adm) { props.setProperty('APP_USER', adm.u); props.setProperty('APP_PW', adm.h); props.setProperty('DEPT_NAME', adm.d); }
-}
-function findUser_(list, name) { const k = String(name || '').trim().toLowerCase(); return list.filter(x => x.u.toLowerCase() === k)[0]; }
-function authOn_() { return getUsers_().length > 0; }
+function authOn_() { return !!PropertiesService.getScriptProperties().getProperty('APP_PW'); }
 function userToken_(user) {
   const tok = Utilities.getUuid().replace(/-/g, '');
   PropertiesService.getScriptProperties().setProperty('TK_' + tok, JSON.stringify({ u: user, t: Date.now() }));
   return tok;
 }
 function cleanUser_(u) { u = String(u || '').trim().slice(0, 40); if (!u) throw new Error('اكتبي اسم المستخدم'); return u; }
-function cleanDept_(d) { d = String(d || '').replace(/\s+/g, ' ').trim().slice(0, 80); if (!d) throw new Error('اكتبي اسم القسم'); return d; }
-function requireAppAdmin_(tok) { const s = sessionInfo_(tok); if (!s || !s.admin) throw new Error('هاي الصلاحية للمدير بس'); return s; }
-
-/** أول مرة فقط: حفظ اسم القسم واسم المستخدم وكلمة المرور (يصير المدير) */
+/** أول مرة فقط: حفظ اسم القسم واسم المستخدم وكلمة المرور */
 function setupAccount(dept, user, pw) {
   if (authOn_()) throw new Error('الحساب محفوظ من قبل — ادخلي باسم المستخدم وكلمة المرور');
-  const u = { d: cleanDept_(dept), u: cleanUser_(user), h: hash_(checkPw_(pw)), a: 1 };
-  saveUsers_([u]);
-  return { token: userToken_(u.u), dept: u.d, user: u.u, admin: true, exp: sessionExpiry_(Date.now()) };
+  dept = String(dept || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!dept) throw new Error('اكتبي اسم القسم');
+  user = cleanUser_(user);
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('DEPT_NAME', dept); props.setProperty('APP_USER', user); props.setProperty('APP_PW', hash_(checkPw_(pw)));
+  return { token: userToken_(user), dept: dept, user: user };
 }
 /** الدخول */
 function appLogin(user, pw) {
+  const props = PropertiesService.getScriptProperties();
   if (!authOn_()) throw new Error('ما محفوظ حساب بعد');
   Utilities.sleep(400);
-  const u = findUser_(getUsers_(), user);
-  if (!u || hash_(pw) !== u.h) throw new Error('اسم المستخدم أو كلمة المرور غلط');
-  return { token: userToken_(u.u), dept: u.d, user: u.u, admin: !!u.a, exp: sessionExpiry_(Date.now()) };
+  if (String(user || '').trim() !== props.getProperty('APP_USER') || hash_(pw) !== props.getProperty('APP_PW'))
+    throw new Error('اسم المستخدم أو كلمة المرور غلط');
+  return { token: userToken_(props.getProperty('APP_USER')), dept: deptName_(), user: props.getProperty('APP_USER'), exp: sessionExpiry_(Date.now()) };
 }
-/** من الإعدادات (المدير): تغيير قسمه واسمه، وكلمة المرور إذا انكتبت. أول مرة: يسوي حساب المدير */
+/** من الإعدادات: تغيير اسم القسم واسم المستخدم، وكلمة المرور (إذا انكتبت) */
 function saveAccount(tok, dept, user, pw) {
-  const first = !authOn_();
-  if (first) { if (!pw) throw new Error('اكتبي كلمة المرور'); const r = setupAccount(dept, user, pw); return r; }
-  const s = requireAppAdmin_(tok), list = getUsers_(), me = findUser_(list, s.user);
-  const nu = cleanUser_(user), other = findUser_(list, nu);
-  if (other && other !== me) throw new Error('اسم المستخدم «' + nu + '» موجود');
-  me.d = cleanDept_(dept); if (me.u !== nu) { renameTokens_(me.u, nu); me.u = nu; }
-  if (pw) me.h = hash_(checkPw_(pw));
-  saveUsers_(list);
-  return { dept: me.d, user: me.u, admin: true, token: '', exp: 0 };
-}
-function renameTokens_(oldU, newU) {
-  const props = PropertiesService.getScriptProperties(), all = props.getProperties();
-  Object.keys(all).filter(k => k.indexOf('TK_') === 0).forEach(k => {
-    try { const t = JSON.parse(all[k]); if (t.u === oldU) { if (newU) { t.u = newU; props.setProperty(k, JSON.stringify(t)); } else props.deleteProperty(k); } } catch (e) {}
-  });
-}
-/** قائمة المستخدمين (للمدير) */
-function listUsers(tok) { requireAppAdmin_(tok); return getUsers_().map(x => ({ dept: x.d, user: x.u, admin: !!x.a })); }
-/** إضافة مستخدم: اسم القسم + اسم المستخدم + كلمة المرور */
-function addUser(tok, dept, user, pw) {
-  requireAppAdmin_(tok);
-  const list = getUsers_(), u = { d: cleanDept_(dept), u: cleanUser_(user), h: hash_(checkPw_(pw)), a: 0 };
-  if (findUser_(list, u.u)) throw new Error('اسم المستخدم «' + u.u + '» موجود');
-  list.push(u); saveUsers_(list);
-  return listUsers(tok);
-}
-/** تعديل مستخدم (كلمة المرور اختيارية) */
-function updateUser(tok, oldUser, dept, user, pw) {
-  requireAppAdmin_(tok);
-  const list = getUsers_(), u = findUser_(list, oldUser);
-  if (!u) throw new Error('المستخدم غير موجود');
-  const nu = cleanUser_(user), other = findUser_(list, nu);
-  if (other && other !== u) throw new Error('اسم المستخدم «' + nu + '» موجود');
-  u.d = cleanDept_(dept);
-  if (u.u !== nu) { renameTokens_(u.u, nu); u.u = nu; }
-  if (pw) u.h = hash_(checkPw_(pw));
-  saveUsers_(list);
-  return listUsers(tok);
-}
-/** حذف مستخدم (المدير ما ينحذف) */
-function deleteUser(tok, user) {
-  requireAppAdmin_(tok);
-  const list = getUsers_(), u = findUser_(list, user);
-  if (!u) throw new Error('المستخدم غير موجود');
-  if (u.a) throw new Error('ما يصير تحذفين حساب المدير');
-  saveUsers_(list.filter(x => x !== u)); renameTokens_(u.u, '');
-  return listUsers(tok);
+  const first = !authOn_();                 // أول مرة (ما محفوظ حساب): الحفظ من الإعدادات بدون دخول
+  if (!first) sessDept_(tok);
+  if (first && !pw) throw new Error('اكتبي كلمة المرور');
+  dept = String(dept || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!dept) throw new Error('اكتبي اسم القسم');
+  user = cleanUser_(user);
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('DEPT_NAME', dept); props.setProperty('APP_USER', user);
+  if (pw) props.setProperty('APP_PW', hash_(checkPw_(pw)));
+  return { dept: dept, user: user, token: first ? userToken_(user) : '', exp: first ? sessionExpiry_(Date.now()) : 0 };
 }
 
 /* ===================== حذف كتاب من الأرشيف ===================== */
