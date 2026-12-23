@@ -9,6 +9,8 @@
 - `Index.html` — واجهة البرنامج
 - `appsscript.json` — إعدادات المشروع
 - `scanner/` — برنامج ربط السكانر بالحاسبة (Python)
+- `js/Code.js` — نسخة JavaScript من Code.gs
+- `js/Index.js` — كود JavaScript الموجود داخل Index.html
 
 ## النشر
 1. انسخي الملفات الثلاثة إلى مشروع Apps Script.
