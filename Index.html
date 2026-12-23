@@ -835,7 +835,7 @@ S.session = null;
 function applySession(sess) {
   // ما محفوظ حساب بعد: البرنامج ينفتح مباشرة، والحساب ينحفظ من الإعدادات
   if (!sess && S.init && !S.init.authSet) sess = { dept: S.init.deptName || '', token: '' };
-  S.session = sess ? { dept: sess.dept, token: lsGet('sessTok') || sess.token || '' } : null;
+  S.session = sess ? { dept: sess.dept, token: lsGet('sessTok') || sess.token || '', exp: sess.exp || 0 } : null;
   if (!sess) lsSet('sessTok', '');
   $('home').classList.toggle('locked', !sess);
   $('authBox').style.display = sess ? 'none' : '';
@@ -853,11 +853,23 @@ $('authBtn').onclick = async () => {
   try {
     const r = await run('appLogin', u, pw);
     lsSet('sessTok', r.token); S.init.deptName = r.dept; S.init.appUser = r.user;
-    $('auPw').value = ''; applySession({ dept: r.dept, token: r.token });
+    $('auPw').value = ''; applySession({ dept: r.dept, token: r.token, exp: r.exp });
   } catch (e) { $('authErr').textContent = '⚠️ ' + e.message; $('auPw').select(); }
   finally { $('authBtn').disabled = false; }
 };
 ['auUser', 'auPw'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') $('authBtn').click(); }));
+/* خروج تلقائي الساعة 2 الظهر: إذا أكو كتاب مفتوح ما انحفظ، ننتظر لحد ما ينحفظ أو ينمسح */
+function autoLogoutCheck() {
+  const s = S.session;
+  if (!s || !s.exp || Date.now() < s.exp) return;
+  if (hasPages() || SAVEQ.length || saving) return;
+  const t = s.token;
+  lsSet('sessTok', ''); applySession(null); goHome();
+  $('authErr').textContent = '🕑 انتهى وقت الدوام — سجّلي الدخول مرة ثانية';
+  if (t) run('logout', t).catch(() => {});
+}
+setInterval(autoLogoutCheck, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLogoutCheck(); });
 $('btnLogout').onclick = async () => {
   const t = S.session && S.session.token;
   lsSet('sessTok', ''); applySession(null);
@@ -2461,7 +2473,7 @@ $('btnDeptName').onclick = async () => {
     const r = await run('saveAccount', S.session ? S.session.token : '', $('stDeptName').value, $('stUser').value, $('stPw').value);
     S.init.deptName = r.dept; S.init.appUser = r.user; lsSet('deptName', r.dept); $('stPw').value = '';
     if (r.token) { lsSet('sessTok', r.token); S.init.authSet = true; }       // أول حفظ: من هسه تطلع شاشة الدخول
-    applySession({ dept: r.dept, token: (S.session && S.session.token) || r.token });
+    applySession({ dept: r.dept, token: (S.session && S.session.token) || r.token, exp: (S.session && S.session.exp) || r.exp });
     toast('✅ تم الحفظ');
   } catch (e) { toast('تعذّر الحفظ: ' + e.message, 5000); } finally { busy(false); }
 };

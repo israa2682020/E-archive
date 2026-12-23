@@ -1255,7 +1255,21 @@ function readToken_(tok) {
   if (!tok || !/^[0-9a-f]{32}$/.test(tok)) return null;
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('TK_' + tok) || 'null'); } catch (e) { return null; }
 }
-function sessionInfo_(tok) { const t = readToken_(tok); return t && t.u ? { dept: deptName_(), user: t.u } : null; }
+/* خروج تلقائي: كل دخول ينتهي الساعة 2 الظهر (بتوقيت بغداد) حتى لو المستخدم نسى يضغط «خروج» */
+const LOGOUT_HOUR = 14;
+function sessionExpiry_(t) {
+  const d = new Date(t), utcHour = LOGOUT_HOUR - 3;          // بغداد = UTC+3
+  let exp = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), utcHour, 0, 0);
+  while (exp <= t) exp += 86400000;
+  return exp;
+}
+function sessionInfo_(tok) {
+  const t = readToken_(tok);
+  if (!t || !t.u) return null;
+  const exp = sessionExpiry_(t.t);
+  if (Date.now() >= exp) { logout(tok); return null; }
+  return { dept: deptName_(), user: t.u, exp: exp };
+}
 function sessDeptSoft_(tok) { const s = sessionInfo_(tok); return s ? s.dept : ''; }
 function sessDept_(tok) { const s = sessionInfo_(tok); if (s) return s.dept || deptName_(); const d = ''; if (!d) throw new Error('انتهى الدخول — ارجعي للرئيسية وادخلي للقسم مرة ثانية'); return d; }
 
@@ -1327,7 +1341,7 @@ function appLogin(user, pw) {
   Utilities.sleep(400);
   if (String(user || '').trim() !== props.getProperty('APP_USER') || hash_(pw) !== props.getProperty('APP_PW'))
     throw new Error('اسم المستخدم أو كلمة المرور غلط');
-  return { token: userToken_(props.getProperty('APP_USER')), dept: deptName_(), user: props.getProperty('APP_USER') };
+  return { token: userToken_(props.getProperty('APP_USER')), dept: deptName_(), user: props.getProperty('APP_USER'), exp: sessionExpiry_(Date.now()) };
 }
 /** من الإعدادات: تغيير اسم القسم واسم المستخدم، وكلمة المرور (إذا انكتبت) */
 function saveAccount(tok, dept, user, pw) {
@@ -1340,7 +1354,7 @@ function saveAccount(tok, dept, user, pw) {
   const props = PropertiesService.getScriptProperties();
   props.setProperty('DEPT_NAME', dept); props.setProperty('APP_USER', user);
   if (pw) props.setProperty('APP_PW', hash_(checkPw_(pw)));
-  return { dept: dept, user: user, token: first ? userToken_(user) : '' };
+  return { dept: dept, user: user, token: first ? userToken_(user) : '', exp: first ? sessionExpiry_(Date.now()) : 0 };
 }
 
 /* صورة الواجهة الرئيسية (صورتين أرشفة متداخلات، JPEG 1600×480) — تنرسل مرة وحدة وتنحفظ بالمتصفح */
