@@ -28,11 +28,12 @@ from urllib.parse import urlparse
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 HOST, PORT = "127.0.0.1", 5480
-VERSION = 5
+VERSION = 6
 MOCK = bool(os.environ.get("SCANNER_MOCK"))
 
 # المواقع المسموح لها باستلام الكتب الممسوحة (صفحات Google Apps Script)
-ALLOWED_ORIGINS = [r"^https://[a-z0-9-]+-script\.googleusercontent\.com$", r"^https://script\.google\.com$"]
+ALLOWED_ORIGINS = [r"^https://[a-z0-9-]+-script\.googleusercontent\.com$", r"^https://script\.google\.com$",
+                   r"^https://israa2682020\.github\.io$"]  # الأخير: الرابط المستقل على GitHub Pages
 if os.environ.get("SCANNER_EXTRA_ORIGIN"):  # للاختبار فقط
     ALLOWED_ORIGINS.append(re.escape(os.environ["SCANNER_EXTRA_ORIGIN"]).join(["^", "$"]))
 

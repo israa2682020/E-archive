@@ -6,12 +6,25 @@
 
 ## الملفات
 - `Code.gs` — الجزء الخلفي (Google Apps Script)
-- `Index.html` — واجهة البرنامج
+- `index.html` — واجهة البرنامج (بمشروع Apps Script اسمها `Index`)
 - `appsscript.json` — إعدادات المشروع
 - `scanner/` — برنامج ربط السكانر بالحاسبة (Python)
 - `js/Code.js` — نسخة JavaScript من Code.gs
-- `js/Index.js` — كود JavaScript الموجود داخل Index.html
+- `js/Index.js` — كود JavaScript الموجود داخل index.html
 
-## النشر
-1. انسخي الملفات الثلاثة إلى مشروع Apps Script.
-2. Deploy ← Manage deployments ← ✏️ ← New version ← Deploy.
+## النشر على Apps Script
+1. انسخي الملفات الثلاثة إلى مشروع Apps Script (ملف index.html يتسمّى هناك `Index`).
+2. Deploy ← Manage deployments ← ✏️ ← New version.
+3. **Who has access: Anyone** (ضروري حتى يشتغل الرابط المستقل).
+4. Deploy — الرابط يبقى نفسه.
+
+## الرابط المستقل (GitHub Pages)
+https://israa2682020.github.io/E-archive/
+
+الصفحة تتصل بالبرنامج على Google عبر رابط الـ Web App (المكتوب داخل index.html باسم `WEB_APP_URL`).
+القراءة والحفظ والبحث والدرايف والشيت كلها تبقى تشتغل على Apps Script؛ ما تحتاج استضافة ثانية.
+كل طلب يُفحص بالسيرفر: إذا الحساب محفوظ لازم تسجيل دخول صالح، والدخول ينتهي الساعة 2 الظهر.
+
+## السكانر
+برنامج السكانر (الإصدار 6) يقبل الطلبات من Apps Script ومن الرابط المستقل.
+لازم يتنصب على كل حاسبة بيها سكانر (تثبيت-السكانر.bat)، لأن المتصفح ما يقدر يوصل للسكانر بدونه.

@@ -736,8 +736,17 @@ if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https:' + '/' + '/cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
-/* وضع المعاينة: عند فتح الملف خارج Google Apps Script (مثلاً معاينة الملف) يعمل ببيانات تجريبية */
-const DEMO = typeof google === 'undefined' || !google.script;
+/* ===================== طريقة الاتصال بالبرنامج =====================
+ * ١. داخل Apps Script (رابط script.google.com): عبر google.script.run.
+ * ٢. من الرابط المستقل (GitHub Pages): عبر طلبات POST إلى رابط الـ Web App أدناه.
+ *    (لازم النشر يكون «Who has access: Anyone» حتى يقبل الطلبات من GitHub)
+ * ٣. وضع المعاينة (بيانات تجريبية): فقط إذا انفتح الملف من الحاسبة مباشرة (file:).
+ * ملاحظة: لا نكتب «//» داخل النصوص بهذا الملف (Apps Script يكسرها)، لهذا الرابط مقسّم.
+ */
+const WEB_APP_URL = 'https:' + '/' + '/' + 'script.google.com/macros/s/AKfycbzSyjCcXBfOCjhuarncQ3dRm_rHTaGVfS9uu_WIegRDrd7PgeFrFdR3-UVXNKS27VOW-g/exec';
+const IN_GAS = typeof google !== 'undefined' && !!google.script && !!google.script.run;
+const DEMO = !IN_GAS && location.protocol === 'file:';
+const USE_API = !IN_GAS && !DEMO;
 // بيانات المعاينة فقط (وضع التجربة خارج Google)
 const DEMO_DEPTS = [
   { name: "قسم المشاريع", total: 0, incoming: 0, outgoing: 0, other: 0 },
@@ -777,10 +786,7 @@ const DEMO_DATA = {
   setupAccount: (d, u, pw) => { Object.assign(DEMO_AUTH, { set: true, dept: d, user: u, pw: pw }); return { token: 'demo', dept: d, user: u }; },
   appLogin: (u, pw) => { if (u !== DEMO_AUTH.user || pw !== DEMO_AUTH.pw) throw new Error('اسم المستخدم أو كلمة المرور غلط'); return { token: 'demo', dept: DEMO_AUTH.dept, user: u }; },
   saveAccount: (t, d, u, pw) => { const first = !DEMO_AUTH.set; Object.assign(DEMO_AUTH, { set: true, dept: d, user: u }); if (pw) DEMO_AUTH.pw = pw; return { dept: d, user: u, token: first ? 'demo' : '' }; },
-  loginDept: (n, pw) => { if (pw !== '1234') throw new Error('الباسوورد غلط (بالمعاينة: 1234)'); return { token: 'demo', dept: n }; },
   logout: () => true,
-  adminLogin: pw => { if (pw !== '1234') throw new Error('باسوورد مدير النظام غلط (بالمعاينة: 1234)'); return { token: 'admin' }; },
-  setDeptPassword: () => DEMO_DEPTS.map(d => d.name),
   addDepartment: (t, n) => { DEMO_DEPTS.push({ name: n, total: 0, incoming: 0, outgoing: 0, other: 0 }); return DEMO_DEPTS; },
   renameDepartment: (t, o, n) => { DEMO_DEPTS.find(d => d.name === o).name = n; return DEMO_DEPTS; },
   deleteDepartment: (t, n) => { const d = DEMO_DEPTS.find(x => x.name === n); if (d.total) throw new Error('لا يمكن حذف قسم فيه ' + d.total + ' كتاب'); DEMO_DEPTS.splice(DEMO_DEPTS.indexOf(d), 1); return DEMO_DEPTS; },
@@ -801,8 +807,29 @@ const DEMO_DATA = {
 };
 function run(fn, ...args) {
   if (DEMO) return new Promise((res, rej) => setTimeout(() => { try { res(DEMO_DATA[fn](...args)); } catch (e) { rej(e); } }, 400));
-  return new Promise((res, rej) =>
-    google.script.run.withSuccessHandler(res).withFailureHandler(e => rej(e && e.message ? e : new Error(String(e))))[fn](...args));
+  const tok = lsGet('sessTok') || '';
+  const p = USE_API ? apiFetch(fn, tok, args) : new Promise((res, rej) =>
+    google.script.run.withSuccessHandler(res).withFailureHandler(e => rej(e && e.message ? e : new Error(String(e)))).api(fn, tok, args));
+  return p.catch(e => {
+    // انتهى الدخول (مثلاً الساعة 2 الظهر): نرجع لشاشة الدخول
+    if (/انتهى الدخول/.test(e.message) && S.session && S.init && S.init.authSet && typeof applySession === 'function') { lsSet('sessTok', ''); applySession(null); goHome(); }
+    throw e;
+  });
+}
+/** الطلب من الرابط المستقل إلى Apps Script (Content-Type نصي حتى ما يحتاج المتصفح موافقة CORS مسبقة) */
+async function apiFetch(fn, token, args) {
+  let r;
+  try {
+    r = await fetch(WEB_APP_URL, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, token: token, args: args }) });
+  } catch (e) {
+    throw new Error('تعذّر الاتصال بالبرنامج على Google — تأكدي من الإنترنت، ومن إن النشر مضبوط على «Who has access: Anyone».');
+  }
+  if (!r.ok) throw new Error('تعذّر الاتصال بالبرنامج (' + r.status + ')');
+  let d;
+  try { d = await r.json(); } catch (e) { throw new Error('رد غير متوقع من Google — تأكدي إن النشر «Anyone» وإن رابط البرنامج صحيح.'); }
+  if (!d || !d.ok) throw new Error((d && d.error) || 'خطأ غير معروف');
+  return d.result;
 }
 function toast(msg, ms = 2800) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', ms); }
 function busy(on, text) { $('overlay').classList.toggle('show', on); if (text) $('overlayText').textContent = text; }
@@ -855,6 +882,7 @@ $('authBtn').onclick = async () => {
     const r = await run('appLogin', u, pw);
     lsSet('sessTok', r.token); S.init.deptName = r.dept; S.init.appUser = r.user;
     $('auPw').value = ''; applySession({ dept: r.dept, token: r.token, exp: r.exp });
+    refreshInit();
   } catch (e) { $('authErr').textContent = '⚠️ ' + e.message; $('auPw').select(); }
   finally { $('authBtn').disabled = false; }
 };
@@ -871,6 +899,17 @@ function autoLogoutCheck() {
 }
 setInterval(autoLogoutCheck, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLogoutCheck(); });
+/** بعد الدخول: نجيب باقي بيانات البرنامج (روابط الدرايف، Gemini، الإعدادات) */
+async function refreshInit() {
+  try {
+    const g = await run('getInitData', lsGet('sessTok') || '');
+    Object.assign(S.init, g);
+    if (g.folderUrl) $('lnkFolder').href = g.folderUrl;
+    if (g.dbUrl) $('lnkDb').href = g.dbUrl;
+    S.gemini = g.gemini || S.gemini; loadSettingsForm(g.settings || {});
+    if (g.storage) checkStorage(g.storage);
+  } catch (e) {}
+}
 $('btnLogout').onclick = async () => {
   const t = S.session && S.session.token;
   lsSet('sessTok', ''); applySession(null);
@@ -900,9 +939,9 @@ async function init() {
   applySession(S.init.session);
   checkStorage(S.init.storage);
   if (S.init.demo) toast('وضع المعاينة: هذه نسخة تجريبية للواجهة، الحفظ والقراءة الحقيقية تعمل بعد النشر على Google', 7000);
-  $('lnkFolder').href = S.init.folderUrl;
-  $('lnkDb').href = S.init.dbUrl;
-  fillDeptSelects(S.init.departments);
+  if (S.init.folderUrl) $('lnkFolder').href = S.init.folderUrl;
+  if (S.init.dbUrl) $('lnkDb').href = S.init.dbUrl;
+  fillDeptSelects(S.init.departments || []);
   loadSettingsForm(S.init.settings || {});
   S.gemini = S.init.gemini || { on: false, hasKey: false };
   S.init.categories.forEach((c, i) => {
@@ -1067,7 +1106,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---- برنامج السكانر على هذه الحاسبة (scanner_agent) ---- */
-const AG = { base: 'http:' + '/' + '/' + '127.0.0.1:5480', win: null, hello: null, need: 5 };
+const AG = { base: 'http:' + '/' + '/' + '127.0.0.1:5480', win: null, hello: null, need: 6 };
 const OLD_AGENT = 'برنامج السكانر الشغّال على هاي الحاسبة نسخة قديمة. سوّي إعادة تشغيل للحاسبة (Restart) حتى تشتغل النسخة الجديدة.';
 /** نتأكد إن برنامج السكانر الشغّال هو النسخة الجديدة */
 async function agPing(ms) {
