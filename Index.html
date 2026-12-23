@@ -603,7 +603,7 @@ window.addEventListener('load', function () {
 
 <!-- ===================== الإعدادات ===================== -->
 <section id="pSettings" class="panel">
-  <div class="card c-blue">
+  <div class="card c-blue" id="cardAccount">
     <h2>🏢 القسم والدخول</h2>
     <p class="hint2" style="margin-top:0">اسم القسم يطلع بشاشة الدخول وينحفظ ويا كل كتاب. اسم المستخدم وكلمة المرور للدخول للبرنامج من أي حاسبة.</p>
     <div class="row">
@@ -612,6 +612,17 @@ window.addEventListener('load', function () {
       <div><label for="stPw">كلمة المرور <small style="font-weight:normal;color:var(--muted)" id="stPwHint">(اتركيها فارغة إذا ما تريدين تغيرينها)</small></label><input type="password" id="stPw" autocomplete="new-password" dir="ltr" style="text-align:left"></div>
     </div>
     <div style="margin-top:12px"><button class="btn b-indigo" id="btnDeptName">💾 حفظ</button></div>
+  </div>
+  <div class="card c-purple" id="cardUsers" style="display:none">
+    <h2>👥 إعدادات المستخدمين</h2>
+    <p class="hint2" style="margin-top:0">كل مستخدم إله قسم، ويدخل باسمه وكلمة مروره. الكتب اللي يأرشفها تنحفظ باسم قسمه، وبالبحث يشوف كتب قسمه بس. (هاي البطاقة تطلع للمدير بس)</p>
+    <div class="row">
+      <div><label for="nuDept">اسم القسم</label><input type="text" id="nuDept"></div>
+      <div><label for="nuUser">اسم المستخدم</label><input type="text" id="nuUser"></div>
+      <div><label for="nuPw">كلمة المرور</label><input type="password" id="nuPw" autocomplete="new-password" dir="ltr" style="text-align:left"></div>
+    </div>
+    <div style="margin-top:12px"><button class="btn b-green" id="btnAddUser">➕ إضافة مستخدم</button></div>
+    <div id="usersList" style="margin-top:16px"></div>
   </div>
   <div class="card c-orange links-card">
     <h2>🔗 ملفات الأرشيف في Google Drive</h2>
@@ -761,6 +772,7 @@ const DEMO_DEPTS = [
   { name: "قسم الاستثمار", total: 0, incoming: 0, outgoing: 0, other: 0 },
   { name: "مكتب المدير العام", total: 0, incoming: 0, outgoing: 0, other: 0 },
   { name: "معاون المدير العام", total: 0, incoming: 0, outgoing: 0, other: 0 }];
+const DEMO_USERS = [{ dept: 'قسم تقنية المعلومات', user: 'israa', admin: true }, { dept: 'قسم الشؤون المالية', user: 'ahmed', admin: false }];
 const DEMO_AUTH = { set: false, dept: '', user: '', pw: '' };
 const DEMO_GEM = { on: false, hasKey: false, keyHint: '', model: '' };
 const DEMO_DATA = {
@@ -786,6 +798,10 @@ const DEMO_DATA = {
   deleteDepartment: (t, n) => { const d = DEMO_DEPTS.find(x => x.name === n); if (d.total) throw new Error('لا يمكن حذف قسم فيه ' + d.total + ' كتاب'); DEMO_DEPTS.splice(DEMO_DEPTS.indexOf(d), 1); return DEMO_DEPTS; },
   saveSettings: s => s,
   getBanner: () => '',
+  listUsers: () => DEMO_USERS, addUser: (t, d, u) => { DEMO_USERS.push({ dept: d, user: u, admin: false }); return DEMO_USERS; },
+  updateUser: (t, o, d, u) => { const x = DEMO_USERS.find(z => z.user === o); x.dept = d; x.user = u; return DEMO_USERS; },
+  deleteUser: (t, u) => { DEMO_USERS.splice(DEMO_USERS.findIndex(z => z.user === u), 1); return DEMO_USERS; },
+  deleteRecord: () => true,
   saveDeptName: n => n.trim(),
   getBackupInfo: () => ({ books: 14, attachments: 9, sizeBytes: 23500000, departments: DEMO_DEPTS.length, autoWeekly: false,
     backups: [{ id: 'x', name: 'نسخة احتياطية 2026-12-01 02-00 (أسبوعية تلقائية)', date: '2026/12/01 02:00', url: '#' }] }),
@@ -835,7 +851,7 @@ S.session = null;
 function applySession(sess) {
   // ما محفوظ حساب بعد: البرنامج ينفتح مباشرة، والحساب ينحفظ من الإعدادات
   if (!sess && S.init && !S.init.authSet) sess = { dept: S.init.deptName || '', token: '' };
-  S.session = sess ? { dept: sess.dept, token: lsGet('sessTok') || sess.token || '', exp: sess.exp || 0 } : null;
+  S.session = sess ? { dept: sess.dept, token: lsGet('sessTok') || sess.token || '', exp: sess.exp || 0, admin: !!sess.admin || !(S.init && S.init.authSet) } : null;
   if (!sess) lsSet('sessTok', '');
   $('home').classList.toggle('locked', !sess);
   $('authBox').style.display = sess ? 'none' : '';
@@ -853,7 +869,7 @@ $('authBtn').onclick = async () => {
   try {
     const r = await run('appLogin', u, pw);
     lsSet('sessTok', r.token); S.init.deptName = r.dept; S.init.appUser = r.user;
-    $('auPw').value = ''; applySession({ dept: r.dept, token: r.token, exp: r.exp });
+    $('auPw').value = ''; applySession({ dept: r.dept, token: r.token, exp: r.exp, admin: r.admin });
   } catch (e) { $('authErr').textContent = '⚠️ ' + e.message; $('auPw').select(); }
   finally { $('authBtn').disabled = false; }
 };
@@ -1224,7 +1240,7 @@ function openView(id) {
   if (id === 'pArchive') { clearAll(); $('scanBar').style.display = 'none'; }      // كل مرة تفتح جديدة
   if (id === 'pSearch') resetSearch();    // بدون بيانات بحث سابقة
   if (id === 'pDepts') { $('deptFilter').value = ''; loadDepts(); }
-  if (id === 'pSettings') { $('stDeptName').value = (S.init && S.init.deptName) || ''; $('stUser').value = (S.init && S.init.appUser) || ''; $('stPw').value = ''; $('stPwHint').style.display = S.init && S.init.authSet ? '' : 'none'; loadScanners(); loadBackupInfo(); showGemini(S.gemini || {}); }
+  if (id === 'pSettings') { const adm = !S.init || !S.init.authSet || (S.session && S.session.admin); $('cardAccount').style.display = adm ? '' : 'none'; $('cardUsers').style.display = adm && S.init && S.init.authSet ? '' : 'none'; if (adm && S.init && S.init.authSet) loadUsers(); $('stDeptName').value = (S.init && S.init.deptName) || ''; $('stUser').value = (S.init && S.init.appUser) || ''; $('stPw').value = ''; $('stPwHint').style.display = S.init && S.init.authSet ? '' : 'none'; loadScanners(); loadBackupInfo(); showGemini(S.gemini || {}); }
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === id));
   $('viewTitle').textContent = VIEW_TITLES[id];
   $('savebar').style.display = 'none';
@@ -2282,8 +2298,9 @@ async function doSearch() {
           '<td><span class="tag" style="background:' + col + '">' + esc(r.category) + '</span></td>' +
           '<td>' + esc(r.bookType || '—') + '</td><td class="hide-sm">' + esc(r.sender || '—') + '</td>' +
           '<td class="hide-sm">' + esc(r.attachmentPages || 0) + '</td>' +
-          '<td><a class="o" href="' + esc(r.url) + '" target="_blank">📂 فتح</a></td></tr>';
+          '<td style="white-space:nowrap"><a class="o" href="' + esc(r.url) + '" target="_blank">📂 فتح</a> <button class="obtn del" data-bd="' + rows.indexOf(r) + '" title="حذف الكتاب">🗑️</button></td></tr>';
       }).join('') + '</tbody></table></div>';
+    box.querySelectorAll('[data-bd]').forEach(b => b.onclick = () => askDeleteBook(rows[b.dataset.bd], b.closest('tr')));
   } catch (e) {
     box.innerHTML = '<div class="empty">تعذّر البحث: ' + esc(e.message) + '</div>';
   }
@@ -2303,6 +2320,72 @@ $('sFrom').addEventListener('change', () => { noFuture('sFrom', 'من'); setDate
 $('sTo').addEventListener('change', () => noFuture('sTo', 'إلى'));
 ['sCat', 'sType'].forEach(id => $(id).addEventListener('change', () => { if ($('results').querySelector('table')) doSearch(); }));
 $('btnSearchClear').onclick = resetSearch;
+
+/* ===================== إعدادات المستخدمين (للمدير) ===================== */
+function tokNow() { return S.session ? S.session.token : ''; }
+function renderUsers(list) {
+  if (!list.length) { $('usersList').innerHTML = '<div class="empty">ماكو مستخدمين بعد</div>'; return; }
+  $('usersList').innerHTML = '<table class="stable"><thead><tr><th>القسم</th><th>اسم المستخدم</th><th></th></tr></thead><tbody>' +
+    list.map((u, i) => '<tr><td>' + esc(u.dept) + '</td><td>' + esc(u.user) + (u.admin ? ' <span class="tag" style="background:var(--purple)">المدير</span>' : '') + '</td>' +
+      '<td style="text-align:left;white-space:nowrap"><button class="obtn" data-ue="' + i + '">✏️ تعديل</button>' +
+      (u.admin ? '' : ' <button class="obtn del" data-ud="' + i + '">🗑️ حذف</button>') + '</td></tr>').join('') + '</tbody></table>';
+  $('usersList').querySelectorAll('[data-ue]').forEach(b => b.onclick = () => editUserDlg(list[b.dataset.ue]));
+  $('usersList').querySelectorAll('[data-ud]').forEach(b => b.onclick = () => {
+    const u = list[b.dataset.ud];
+    showMsg(`<h3>حذف المستخدم «${esc(u.user)}»؟</h3><p>ما يكدر يدخل للبرنامج بعد. الكتب اللي أرشفها تبقى محفوظة.</p>
+      <div class="btns" style="justify-content:flex-start"><button class="btn b-pink" id="btnUdYes">نعم، احذف</button><button class="btn b-gray" data-close>إلغاء</button></div>`);
+    $('btnUdYes').onclick = async () => { closeModal('mMsg'); try { renderUsers(await run('deleteUser', tokNow(), u.user)); toast('✅ تم حذف المستخدم'); } catch (e) { toast('تعذّر الحذف: ' + e.message, 5000); } };
+  });
+}
+async function loadUsers() {
+  $('usersList').innerHTML = '<div class="empty"><span class="spin"></span> جاري التحميل...</div>';
+  try { renderUsers(await run('listUsers', tokNow())); } catch (e) { $('usersList').innerHTML = '<div class="empty">⚠ ' + esc(e.message) + '</div>'; }
+}
+$('btnAddUser').onclick = async () => {
+  const d = $('nuDept').value.trim(), u = $('nuUser').value.trim(), pw = $('nuPw').value;
+  if (!d) return $('nuDept').focus(); if (!u) return $('nuUser').focus();
+  if (pw.length < 4) { toast('كلمة المرور لازم 4 أحرف أو أرقام على الأقل'); return $('nuPw').focus(); }
+  busy(true, 'جاري الإضافة...');
+  try { renderUsers(await run('addUser', tokNow(), d, u, pw)); ['nuDept', 'nuUser', 'nuPw'].forEach(id => $(id).value = ''); toast('✅ تمت إضافة المستخدم'); }
+  catch (e) { toast('تعذّرت الإضافة: ' + e.message, 5000); } finally { busy(false); }
+};
+function editUserDlg(u) {
+  showMsg(`<h3>✏️ تعديل المستخدم</h3>
+    <label for="euDept">اسم القسم</label><input type="text" id="euDept" value="${esc(u.dept)}">
+    <label for="euUser" style="margin-top:10px">اسم المستخدم</label><input type="text" id="euUser" value="${esc(u.user)}">
+    <label for="euPw" style="margin-top:10px">كلمة مرور جديدة <small style="font-weight:normal;color:var(--muted)">(اتركيها فارغة إذا ما تريدين تغيرينها)</small></label>
+    <input type="password" id="euPw" autocomplete="new-password" dir="ltr" style="text-align:left">
+    <div class="btns" style="justify-content:flex-start;margin-top:14px"><button class="btn b-indigo" id="btnEuOk">💾 حفظ</button><button class="btn b-gray" data-close>إلغاء</button></div>`);
+  $('btnEuOk').onclick = async () => {
+    const pw = $('euPw').value;
+    if (pw && pw.length < 4) return toast('كلمة المرور لازم 4 أحرف أو أرقام على الأقل');
+    closeModal('mMsg'); busy(true, 'جاري الحفظ...');
+    try {
+      renderUsers(await run('updateUser', tokNow(), u.user, $('euDept').value, $('euUser').value, pw));
+      if (S.session && u.admin) { S.init.deptName = $('euDept').value.trim(); }
+      toast('✅ تم الحفظ');
+    } catch (e) { toast('تعذّر الحفظ: ' + e.message, 5000); } finally { busy(false); }
+  };
+}
+
+/* ===================== حذف كتاب من نتائج البحث ===================== */
+function askDeleteBook(r, tr) {
+  showMsg(`<h3>🗑️ حذف الكتاب؟</h3><p><b>${esc(rtlNum(r.number) || 'بدون رقم')}</b> — ${esc(r.title || 'بدون موضوع')}</p>
+    <p class="hint2">ينمسح من قاعدة البيانات، وملف PDF يروح لسلة المهملات بالدرايف (تكدرين ترجعيه خلال 30 يوم).</p>
+    <div class="btns" style="justify-content:flex-start"><button class="btn b-pink" id="btnBdYes">نعم، احذف</button><button class="btn b-gray" data-close>إلغاء</button></div>`);
+  $('btnBdYes').onclick = async () => {
+    closeModal('mMsg'); busy(true, 'جاري الحذف...');
+    try {
+      await run('deleteRecord', tokNow(), r.url);
+      tr.remove();
+      const left = document.querySelectorAll('#results tbody tr').length, h = document.querySelector('#results .rhead b');
+      if (!left) $('results').innerHTML = '<div class="empty">لا توجد نتائج</div>';
+      else if (h) h.textContent = 'النتائج: ' + left + (left === 1 ? ' كتاب' : ' كتب');
+      toast('✅ تم حذف الكتاب');
+    } catch (e) { showMsg('<h3>تعذّر الحذف</h3><p>' + esc(e.message) + '</p><button class="btn b-gray" data-close>حسناً</button>'); }
+    finally { busy(false); }
+  };
+}
 
 /* ===================== الأقسام ===================== */
 const DEPT_COLORS = [['#4f46e5', '#e0e7ff'], ['#0891b2', '#cffafe'], ['#059669', '#d1fae5'], ['#b45309', '#fde9d7'], ['#db2777', '#fce7f3'], ['#7c3aed', '#ede9fe']];
@@ -2473,7 +2556,8 @@ $('btnDeptName').onclick = async () => {
     const r = await run('saveAccount', S.session ? S.session.token : '', $('stDeptName').value, $('stUser').value, $('stPw').value);
     S.init.deptName = r.dept; S.init.appUser = r.user; lsSet('deptName', r.dept); $('stPw').value = '';
     if (r.token) { lsSet('sessTok', r.token); S.init.authSet = true; }       // أول حفظ: من هسه تطلع شاشة الدخول
-    applySession({ dept: r.dept, token: (S.session && S.session.token) || r.token, exp: (S.session && S.session.exp) || r.exp });
+    applySession({ dept: r.dept, token: (S.session && S.session.token) || r.token, exp: (S.session && S.session.exp) || r.exp, admin: true });
+    $('cardUsers').style.display = ''; loadUsers();
     toast('✅ تم الحفظ');
   } catch (e) { toast('تعذّر الحفظ: ' + e.message, 5000); } finally { busy(false); }
 };
